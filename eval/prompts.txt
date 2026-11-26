@@ -1,0 +1,51 @@
+# Fixed evaluation prompts: simple, general questions. One per line; lines starting with # are ignored.
+Why is the sky blue?
+What do plants need to grow?
+Why do birds build nests?
+What is the sun?
+How many legs does a spider have?
+Why do we need to sleep?
+What is rain made of?
+What is a volcano?
+Why do leaves change color in autumn?
+What is the moon?
+How do fish breathe?
+What is a computer?
+Why should we brush our teeth?
+What is the largest ocean on Earth?
+What do bees make?
+Why is exercise good for you?
+What is a dog?
+How do airplanes fly?
+What is snow?
+Why do we have seasons?
+What is a rainbow?
+What does a doctor do?
+What is the capital of France?
+Why do cats purr?
+What is water made of?
+How does a seed become a tree?
+What is a library?
+Why do we wear coats in winter?
+What is the difference between a frog and a toad?
+What is a star?
+How do people make bread?
+What is an elephant?
+Why is it important to drink water?
+What is music?
+What does a farmer do?
+How do you make a friend?
+What is a river?
+Why do dogs wag their tails?
+What is the tallest mountain in the world?
+What is a book?
+How do bicycles work?
+What is thunder?
+Why do we need to eat vegetables?
+What is a teacher?
+What is the internet?
+Why do some animals sleep in winter?
+What is a planet?
+How do you plant a flower?
+What is kindness?
+Why do people celebrate birthdays?

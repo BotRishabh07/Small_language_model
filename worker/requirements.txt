@@ -1,0 +1,7 @@
+# Runtime deps for the RunPod image (torch is installed separately from the CUDA wheel index).
+numpy>=1.26,<3
+tokenizers>=0.20,<1
+datasets>=3.0,<5
+pyyaml>=6.0,<7
+tqdm>=4.66,<5
+runpod>=1.7,<2

@@ -1,0 +1,7 @@
+{
+  "input": {
+    "question": "Why do birds build nests?",
+    "max_new_tokens": 80,
+    "temperature": 0.7
+  }
+}

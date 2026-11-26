@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets — never commit
+.env
+.env.local
+.vercel/
+
+# Large / generated artifacts
+data/
+checkpoints/
+tokenizer/
+.hf_cache/
+*.pt
+*.tmp
+.vercel-access-code.txt
+
+# Hugging Face Space bundle: slm/ is copied in at build time, model.pt is a build artifact
+space/slm/

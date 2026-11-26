@@ -1,0 +1,70 @@
+# A very small model for tests and quick end-to-end checks (minutes on a laptop).
+# Uses the same tokenizer and data as `tiny`.
+name: smoke
+
+model:
+  vocab_size: 8192
+  n_layer: 2
+  n_head: 2
+  d_model: 64
+  mlp_hidden: 172
+  context_length: 64
+  dropout: 0.0
+  rope_theta: 10000.0
+
+data:
+  use_wikipedia: false
+  tinystories_max_docs: null
+  wikipedia_max_docs: null
+  min_wikipedia_chars: 200
+  val_fraction: 0.005
+  tokenizer_sample_docs: 200000
+  sft_categories: [open_qa, general_qa]
+  max_question_words: 40
+  max_answer_words: 100
+  sft_val_fraction: 0.05
+  sft_source: everyday
+
+pretrain:
+  batch_size: 16
+  grad_accum: 1
+  max_steps: 200
+  lr: 1.0e-3
+  min_lr: 1.0e-4
+  warmup_steps: 20
+  weight_decay: 0.1
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  log_interval: 10
+  eval_interval: 50
+  eval_batches: 5
+  ckpt_interval: 100
+
+sft:
+  batch_size: 16
+  epochs: 1
+  lr: 5.0e-4
+  min_lr: 5.0e-5
+  warmup_steps: 5
+  weight_decay: 0.1
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  log_interval: 10
+  eval_interval: 50
+  ckpt_interval: 100
+
+evaluate:
+  max_new_tokens: 24
+  temperature: 0.7
+  top_p: 0.9
+  repetition_penalty: 1.1
+  seed: 0
+  val_batches: 5
+
+runtime:
+  device: auto
+  dtype: auto
+  compile: false
+  seed: 1337

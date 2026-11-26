@@ -1,0 +1,69 @@
+# The real model: ~13.8M parameters.
+name: tiny
+
+model:
+  vocab_size: 8192
+  n_layer: 6
+  n_head: 6
+  d_model: 384
+  mlp_hidden: 1024
+  context_length: 512
+  dropout: 0.0
+  rope_theta: 10000.0
+
+data:
+  use_wikipedia: true          # TinyStories + Simple English Wikipedia (everyday facts in plain English)
+  tinystories_max_docs: null   # null = all (~2.1M stories)
+  wikipedia_max_docs: null
+  min_wikipedia_chars: 200
+  val_fraction: 0.005
+  tokenizer_sample_docs: 200000
+  sft_categories: [open_qa, general_qa]
+  max_question_words: 40
+  max_answer_words: 100
+  sft_val_fraction: 0.05
+  sft_source: everyday         # everyday (HuggingFaceTB/everyday-conversations) | dolly
+
+pretrain:
+  batch_size: 32
+  grad_accum: 4                # 32 x 512 x 4 ≈ 65k tokens per step
+  max_steps: 5000              # ≈ 330M tokens
+  lr: 6.0e-4
+  min_lr: 6.0e-5
+  warmup_steps: 500
+  weight_decay: 0.1
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  log_interval: 10
+  eval_interval: 250
+  eval_batches: 20
+  ckpt_interval: 500
+
+sft:
+  batch_size: 32
+  epochs: 2                    # gentler than before (3 epochs @ 1e-4 caused forgetting)
+  lr: 6.0e-5
+  min_lr: 6.0e-6
+  warmup_steps: 20
+  weight_decay: 0.1
+  beta1: 0.9
+  beta2: 0.95
+  grad_clip: 1.0
+  log_interval: 10
+  eval_interval: 50
+  ckpt_interval: 100
+
+evaluate:
+  max_new_tokens: 120
+  temperature: 0.7
+  top_p: 0.9
+  repetition_penalty: 1.1
+  seed: 0
+  val_batches: 50
+
+runtime:
+  device: auto                 # cuda -> mps -> cpu (SLM_DEVICE env overrides)
+  dtype: auto                  # bf16 on CUDA, fp32 elsewhere
+  compile: auto                # torch.compile on CUDA only
+  seed: 1337

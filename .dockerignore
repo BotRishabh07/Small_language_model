@@ -1,0 +1,15 @@
+.git
+.venv
+.env
+**/__pycache__
+.pytest_cache
+data
+checkpoints
+tokenizer
+eval_results
+.hf_cache
+tests
+docs
+scripts
+serve
+*.pt

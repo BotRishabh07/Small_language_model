@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiny SLM: a 14M-parameter language model trained from scratch</title>
+<meta name="description" content="A 13.8M-parameter decoder-only transformer trained from scratch on TinyStories and Simple English Wikipedia, instruction-tuned on everyday conversations, and served on serverless GPUs.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #0a0a0a; --muted: #6b6b6b; --faint: #a1a1a1;
+    --line: #eaeaea; --panel: #fafafa; --accent: #0a0a0a; --ok: #1a7f37; --bad: #cf222e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000000; --fg: #ededed; --muted: #a1a1a1; --faint: #6b6b6b;
+            --line: #1f1f1f; --panel: #0a0a0a; --accent: #ededed; --ok: #3fb950; --bad: #f85149; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.65 Geist, ui-sans-serif, system-ui, -apple-system, sans-serif; }
+  .mono, code, pre, table { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  a { color: inherit; text-underline-offset: 3px; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 20px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+  section { padding: 40px 0; border-top: 1px solid var(--line); }
+  .label { font: 500 12px/1 "Geist Mono", monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 18px; }
+  h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.08; letter-spacing: -0.035em; font-weight: 600; margin: 0 0 16px; }
+  h2 { font-size: 22px; letter-spacing: -0.02em; font-weight: 600; margin: 0 0 12px; }
+  p { margin: 0 0 12px; max-width: 70ch; }
+  .lede { color: var(--muted); font-size: 17px; }
+  header { padding: 56px 0 40px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+  .tag { font: 12px "Geist Mono", monospace; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; color: var(--muted); }
+
+  /* ASCII figure */
+  .fig { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 18px; overflow-x: auto; }
+  .fig pre { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--fg); }
+  .fig .c { color: var(--faint); }
+  figcaption { color: var(--muted); font-size: 13px; margin-top: 8px; }
+
+  /* stat grid */
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .grid div { padding: 16px; border-right: 1px solid var(--line); }
+  .grid div:last-child { border-right: 0; }
+  .grid b { display: block; font: 600 22px/1.2 Geist, sans-serif; letter-spacing: -0.02em; }
+  .grid span { color: var(--muted); font-size: 12.5px; }
+  @media (max-width: 680px) { .grid { grid-template-columns: repeat(2, 1fr); }
+    .grid div:nth-child(2) { border-right: 0; } .grid div:nth-child(-n+2) { border-bottom: 1px solid var(--line); } }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+  td.k { color: var(--muted); width: 38%; }
+  .tablewrap { overflow-x: auto; }
+  .note { color: var(--muted); font-size: 13px; margin-top: 10px; }
+
+  /* samples */
+  .samples { display: grid; gap: 10px; }
+  .sample { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .sample .q { font: 13px "Geist Mono", monospace; color: var(--muted); margin-bottom: 4px; }
+  .sample .verdict { font: 12px "Geist Mono", monospace; float: right; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+
+  ul { margin: 0; padding-left: 18px; } li { margin: 4px 0; max-width: 70ch; }
+
+  /* demo */
+  .demo { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .demo-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 8px; vertical-align: 1px; }
+  #log { min-height: 160px; max-height: 420px; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 85%; padding: 9px 12px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .me { align-self: flex-end; background: var(--fg); color: var(--bg); }
+  .bot { align-self: flex-start; border: 1px solid var(--line); }
+  .sys { align-self: center; color: var(--muted); font-size: 13px; }
+  .bar { display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); }
+  input, select { min-width: 0; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; }
+  input:focus, select:focus { outline: 2px solid var(--fg); outline-offset: -1px; }
+  #q { flex: 1; }
+  button { font: 500 14px Geist, sans-serif; color: var(--bg); background: var(--fg); border: 0; border-radius: 6px; padding: 9px 16px; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  .ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); font-size: 13px; padding: 6px 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 12px; }
+  #gate { display: flex; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  #gate input { flex: 1; }
+  .small { font-size: 12.5px; color: var(--muted); }
+  footer { padding: 28px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="label">Technical report · November 2026</p>
+  <h1>Tiny SLM: a 14M-parameter language model, trained from scratch</h1>
+  <p class="lede">A decoder-only transformer pretrained on 524M tokens of children's stories and Simple English Wikipedia, instruction-tuned on everyday conversations, and served on scale-to-zero GPUs. The whole pipeline (tokenizer, pretraining, fine-tuning, evaluation and serving) was built end to end for under $1 of GPU compute.</p>
+  <div class="tags">
+    <span class="tag">13,767,552 params</span><span class="tag">decoder-only</span><span class="tag">RoPE · RMSNorm · SwiGLU</span>
+    <span class="tag">PyTorch</span><span class="tag">RunPod Serverless</span><span class="tag">Vercel</span>
+  </div>
+</header>
+
+<section id="demo" aria-labelledby="demo-h">
+  <p class="label">00 · Live demo</p>
+  <h2 id="demo-h">Ask it something simple</h2>
+  <p class="small">Each question is answered independently (no conversation memory). The first question after a quiet period takes up to a minute while a GPU worker starts.</p>
+  <div class="demo">
+    <div class="demo-head">
+      <span class="mono small"><span class="dot"></span>tiny-slm v2 · sft step 302</span>
+      <label class="small">temperature
+        <select id="temp" aria-label="Sampling temperature">
+          <option value="0.1">0.1</option><option value="0.3" selected>0.3</option><option value="0.7">0.7</option><option value="1.0">1.0</option>
+        </select>
+      </label>
+    </div>
+    <div id="gate">
+      <input id="code" type="password" autocomplete="off" placeholder="Access code" aria-label="Access code">
+      <button id="save" type="button" class="ghost">Unlock</button>
+    </div>
+    <div id="log" aria-live="polite"></div>
+    <div class="chips" id="chips">
+      <button type="button" class="ghost">How do I make a friend?</button>
+      <button type="button" class="ghost">What is a volcano?</button>
+      <button type="button" class="ghost">Why do birds build nests?</button>
+    </div>
+    <form class="bar" id="form">
+      <input id="q" type="text" maxlength="500" placeholder="Ask a simple question…" autocomplete="off" aria-label="Question">
+      <button id="send" type="submit">Ask</button>
+    </form>
+  </div>
+</section>
+
+<section aria-labelledby="sum-h">
+  <p class="label">01 · Summary</p>
+  <h2 id="sum-h">At a glance</h2>
+  <div class="grid">
+    <div><b>13.8M</b><span>parameters</span></div>
+    <div><b>524M</b><span>pretraining tokens seen</span></div>
+    <div><b>18.7 min</b><span>pretraining on 1× RTX 4090</span></div>
+    <div><b>1.73</b><span>validation loss (ppl 5.6)</span></div>
+  </div>
+</section>
+
+<section aria-labelledby="arch-h">
+  <p class="label">02 · Architecture</p>
+  <h2 id="arch-h">A small Llama-style transformer</h2>
+  <figure class="fig" style="margin:0 0 18px">
+<pre>
+ tokens ──► <b>embedding</b> 8192 × 384 <span class="c">(tied with output head)</span>
+              │
+        ┌─────┴──────────────────────────────┐
+        │  RMSNorm                            │
+        │  causal self-attention  6 heads×64  │  <span class="c">RoPE θ=10k · SDPA</span>
+        │  + residual                         │   × 6 layers
+        │  RMSNorm                            │
+        │  SwiGLU MLP  384 → 1024 → 384       │
+        │  + residual                         │
+        └─────┬──────────────────────────────┘
+              │
+           RMSNorm ──► <b>lm head</b> ──► softmax over 8,192 tokens
+</pre>
+    <figcaption>Pre-norm decoder, no biases, no dropout, context window 512 tokens.</figcaption>
+  </figure>
+  <div class="tablewrap"><table>
+    <tr><td class="k">Parameters</td><td>13,767,552 (embeddings 3.1M · blocks 10.6M)</td></tr>
+    <tr><td class="k">Layers / width / heads</td><td>6 / 384 / 6 (head dim 64)</td></tr>
+    <tr><td class="k">MLP</td><td>SwiGLU, hidden 1,024</td></tr>
+    <tr><td class="k">Normalisation / positions</td><td>RMSNorm (pre-norm) / rotary embeddings, θ = 10,000</td></tr>
+    <tr><td class="k">Tokenizer</td><td>Byte-level BPE, 8,192 entries, trained on the corpus (5 special tokens)</td></tr>
+    <tr><td class="k">Context</td><td>512 tokens</td></tr>
+  </table></div>
+</section>
+
+<section aria-labelledby="data-h">
+  <p class="label">03 · Data</p>
+  <h2 id="data-h">Pretraining and instruction data</h2>
+  <div class="tablewrap"><table>
+    <tr><th>Stage</th><th>Dataset</th><th>Size</th><th>License</th></tr>
+    <tr><td>Pretrain</td><td>TinyStories (roneneldan/TinyStories)</td><td>2.12M stories</td><td>CDLA-Sharing-1.0</td></tr>
+    <tr><td>Pretrain</td><td>Simple English Wikipedia (20231101.simple, articles ≥ 200 chars)</td><td>≈15% of tokens</td><td>CC BY-SA</td></tr>
+    <tr><td>Pretrain total</td><td>2.30M documents, 0.5% held out by document</td><td>550.0M train / 2.76M val tokens</td><td></td></tr>
+    <tr><td>SFT</td><td>HuggingFaceTB/everyday-conversations-llama3.1-2k</td><td>5,055 single-turn pairs (4,803 / 252)</td><td>Apache-2.0</td></tr>
+  </table></div>
+  <p class="note">Multi-turn chats were flattened into standalone Q&amp;A pairs: greetings and first questions kept, follow-ups that depend on earlier turns ("what about…", dangling "it/that") filtered out, duplicates removed. Mean question 9 words, mean answer 28 words. No private or proprietary data was used.</p>
+</section>
+
+<section aria-labelledby="train-h">
+  <p class="label">04 · Training</p>
+  <h2 id="train-h">Recipe</h2>
+  <div class="tablewrap"><table>
+    <tr><th></th><th>Pretraining</th><th>Instruction tuning (SFT)</th></tr>
+    <tr><td class="k">Steps</td><td>8,000 (≈0.95 epoch)</td><td>302 (2 epochs)</td></tr>
+    <tr><td class="k">Batch</td><td>32 × 512 tokens × 4 accumulation = 65,536 tokens</td><td>32 sequences</td></tr>
+    <tr><td class="k">Optimizer</td><td>AdamW, β = (0.9, 0.95), weight decay 0.1, clip 1.0</td><td>same</td></tr>
+    <tr><td class="k">Learning rate</td><td>6e-4, 500-step warmup, cosine to 6e-5</td><td>6e-5, 20-step warmup, cosine to 6e-6</td></tr>
+    <tr><td class="k">Loss</td><td>next-token cross-entropy</td><td>answer tokens only (prompt masked)</td></tr>
+    <tr><td class="k">Precision / hardware</td><td>bf16 autocast, 1× RTX 4090, 482k tokens/s</td><td>same</td></tr>
+    <tr><td class="k">Wall-clock</td><td>18.7 min</td><td>&lt; 1 min</td></tr>
+  </table></div>
+  <p class="note">Batches are a deterministic function of (seed, step), so a pre-empted serverless job resumes exactly from its last checkpoint.</p>
+</section>
+
+<section aria-labelledby="res-h">
+  <p class="label">05 · Results</p>
+  <h2 id="res-h">Two iterations</h2>
+  <p>The first version (v1) pretrained on TinyStories only and was tuned on Dolly-15k. Its answers were fluent in form but used vocabulary the base model had never seen. v2 adds factual pretraining text and replaces the SFT set with shorter, simpler conversations, and uses gentler tuning.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Metric</th><th>v1</th><th>v2</th></tr>
+    <tr><td>Pretraining data</td><td>TinyStories</td><td>TinyStories + Simple Wikipedia</td></tr>
+    <tr><td>SFT data / schedule</td><td>Dolly-15k subset (4,430) · 3 ep @ 1e-4</td><td>everyday-conversations (4,803) · 2 ep @ 6e-5</td></tr>
+    <tr><td>Pretrain val loss (base)</td><td>1.535</td><td>1.728</td></tr>
+    <tr><td>SFT val loss / perplexity</td><td>4.12 / 61.6</td><td><b>2.89 / 18.0</b></td></tr>
+    <tr><td>Forgetting (base val loss after SFT)</td><td>+0.27</td><td><b>+0.16</b></td></tr>
+    <tr><td>Latency per answer (GPU)</td><td>0.12 s</td><td>0.09 s</td></tr>
+  </table></div>
+  <p class="note">Losses across versions are indicative only: each version has its own tokenizer and validation set. The comparison that matters is read below.</p>
+
+  <h2 style="margin-top:28px">Sample outputs (v2, temperature 0.3–0.7, first sentence shown)</h2>
+  <div class="samples">
+    <div class="sample"><span class="verdict ok">reasonable</span><div class="q">How do I make a friend?</div>You can start by talking to your friend about your favorite toys or your favorite ones.</div>
+    <div class="sample"><span class="verdict ok">reasonable</span><div class="q">How does a seed become a tree?</div>A seed grows into a tree, like the leaves are small and green.</div>
+    <div class="sample"><span class="verdict bad">hallucination</span><div class="q">What is the moon?</div>The moon is a big, bright moon with sharp teeth and claws. It's long and thin and eats many animals in the night sky.</div>
+    <div class="sample"><span class="verdict bad">degenerate</span><div class="q">What is the capital of France?</div>The capital of France is the capital of France.</div>
+  </div>
+</section>
+
+<section aria-labelledby="lim-h">
+  <p class="label">06 · Limitations</p>
+  <h2 id="lim-h">What this model cannot do</h2>
+  <ul>
+    <li>Facts are unreliable: at 14M parameters, fluency and world knowledge compete for capacity.</li>
+    <li>No conversation memory; trained on single-turn pairs only.</li>
+    <li>Greetings are under-represented after de-duplication, so "hi" can trigger Wikipedia-style biographies.</li>
+    <li>Small models fall into repetition loops; sampling uses a repetition penalty of 1.1, top-p 0.9.</li>
+    <li>Not evaluated on standard benchmarks; evaluation is validation loss plus 50 fixed prompts read by hand.</li>
+  </ul>
+  <h2 style="margin-top:28px">Next experiments</h2>
+  <ul>
+    <li>Deep-and-thin variant (12 × 288) at equal parameter count, plus QK-norm.</li>
+    <li>Scale to 40–50M parameters with a larger factual share in pretraining.</li>
+    <li>Rebalance SFT (more greetings and small talk) and add no-repeat n-gram decoding.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="sys-h">
+  <p class="label">07 · System</p>
+  <h2 id="sys-h">How it runs</h2>
+  <figure class="fig" style="margin:0">
+<pre>
+ browser ──► <b>Vercel</b> function ──► <b>RunPod</b> serverless queue ──► GPU worker (scale-to-zero)
+              <span class="c">access code, input checks</span>       <span class="c">async job + polling</span>           <span class="c">model loaded once from a network volume</span>
+</pre>
+  </figure>
+  <p class="note">Training ran as serverless jobs against the same container image (pretrain → SFT → evaluate), with data and checkpoints on a network volume. Total GPU spend across both versions was under $1.</p>
+</section>
+
+<footer class="mono">Tiny SLM · built from scratch as a learning project · answers are generated by a 14M-parameter model and are often wrong.</footer>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const log = $("log");
+  let code = "";
+  try { code = sessionStorage.getItem("slm-code") || ""; } catch {}
+  if (code) $("gate").hidden = true;
+
+  function unlock() {
+    code = $("code").value.trim().replace(/^ACCESS_CODE=/, "");
+    try { sessionStorage.setItem("slm-code", code); } catch {}
+    $("gate").hidden = !!code;
+    return !!code;
+  }
+  $("save").onclick = unlock;
+  $("code").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); unlock(); $("q").focus(); } });
+
+  function add(cls, text) {
+    const div = document.createElement("div");
+    div.className = "msg " + cls;
+    div.textContent = text;            // never render model output as HTML
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+    return div;
+  }
+
+  async function ask(question) {
+    if (!code && !unlock()) {
+      $("gate").hidden = false;
+      add("sys", "Enter the access code first, then ask again.");
+      $("code").focus();
+      return;
+    }
+    add("me", question);
+    const pending = add("bot", "…");
+    $("send").disabled = true;
+    try {
+      const r = await fetch("/api/ask", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question, temperature: Number($("temp").value), code }),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        if (r.status === 401) { code = ""; $("code").value = ""; try { sessionStorage.removeItem("slm-code"); } catch {} $("gate").hidden = false; }
+        throw new Error(data.error || "request failed");
+      }
+      const started = Date.now();
+      let delay = 1000;
+      while (Date.now() - started < 180000) {
+        await new Promise((ok) => setTimeout(ok, delay));
+        const s = await fetch("/api/status?id=" + encodeURIComponent(data.id), { headers: { "X-Access-Code": code } });
+        const st = await s.json();
+        if (!s.ok) throw new Error(st.error || "status failed");
+        if (st.answer !== undefined) { pending.textContent = st.answer || "(no answer)"; return; }
+        if (st.error) throw new Error(st.error);
+        if (Date.now() - started > 4000) pending.textContent = "Starting a GPU worker… (first question can take up to a minute)";
+        delay = Math.min(delay * 1.5, 4000);
+      }
+      throw new Error("timed out, please try again");
+    } catch (e) {
+      pending.textContent = "⚠ " + e.message;
+    } finally {
+      $("send").disabled = false;
+    }
+  }
+
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    const q = $("q").value.trim();
+    if (!q) return;
+    $("q").value = "";
+    ask(q);
+  };
+  $("chips").onclick = (e) => { if (e.target.tagName === "BUTTON") ask(e.target.textContent); };
+</script>
+</body>
+</html>

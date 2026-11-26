@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+# Fast code-only update: reuse an already-pushed image's heavy PyTorch/CUDA layers and add only
+# the changed code, so the push uploads a few KB instead of ~4 GB.
+#   docker buildx build --platform linux/amd64 -f worker/Dockerfile.update \
+#     --build-arg BASE=rishabhsingh1807/slm:0.1 -t rishabhsingh1807/slm:0.2 --push .
+# Use the full worker/Dockerfile when dependencies (requirements.txt / torch) change.
+ARG BASE
+FROM ${BASE}
+
+USER root
+COPY slm/ /app/slm/
+COPY configs/ /app/configs/
+COPY eval/prompts.txt /app/eval/prompts.txt
+COPY worker/ /app/worker/
+RUN chmod +x /app/worker/start.sh
+
+ARG RUN_AS=app
+USER ${RUN_AS}
