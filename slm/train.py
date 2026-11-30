@@ -25,6 +25,9 @@ from slm.tokenizer import Tokenizer
 Log = Callable[[str], None]
 Batch = tuple[torch.Tensor, torch.Tensor]
 
+# Logged as short continuations at every pretraining eval, so coherence can be watched while it trains.
+SAMPLE_PROMPTS = ("The water cycle is", "Plants need sunlight because", "Once upon a time, a little dog")
+
 
 def lr_at(step: int, total_steps: int, peak: float, floor: float, warmup: int) -> float:
     """Linear warmup, then cosine decay from `peak` to `floor`."""
@@ -98,8 +101,13 @@ def _run_loop(
     dtype: torch.dtype | None,
     use_compile: bool,
     log: Log,
+    deadline: float | None = None,
+    on_eval: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    result: dict[str, Any] = {"steps": total_steps, "train_loss": None, "val_loss": None, "tokens_per_sec": None}
+    """Train from start_step to total_steps. With a deadline (time.perf_counter() value), stop early once
+    it passes, save a checkpoint and return stopped_early=True; resuming later continues the same schedule."""
+    result: dict[str, Any] = {"steps": total_steps, "step": start_step, "stopped_early": False,
+                              "train_loss": None, "val_loss": None, "tokens_per_sec": None}
     if start_step >= total_steps:
         log(f"[{stage}] already at step {start_step}/{total_steps}; nothing to do")
         result["checkpoint"] = save(start_step, result)
@@ -128,6 +136,7 @@ def _run_loop(
         optimizer.zero_grad(set_to_none=True)
 
         done = step + 1
+        result["step"] = done
         window_steps += 1
         result["train_loss"] = loss_sum / len(batches)
 
@@ -147,11 +156,18 @@ def _run_loop(
             if result["val_loss"] is not None:
                 log(f"[{stage}] step {done} | val loss {result['val_loss']:.4f} "
                     f"| ppl {math.exp(min(result['val_loss'], 20)):.1f}")
+            if on_eval is not None:
+                on_eval()
 
-        if done % hp.ckpt_interval == 0 or done == total_steps:
+        out_of_time = deadline is not None and time.perf_counter() >= deadline and done < total_steps
+        if done % hp.ckpt_interval == 0 or done == total_steps or out_of_time:
             path = save(done, result)
             log(f"[{stage}] checkpoint saved: {path}")
             result["checkpoint"] = path
+        if out_of_time:
+            result["stopped_early"] = True
+            log(f"[{stage}] time limit reached at step {done}/{total_steps}; resume to continue")
+            break
 
     return result
 
@@ -173,8 +189,11 @@ def _payload(stage: str, cfg: Config, model: GPT, optimizer, step: int, total: i
 
 
 def pretrain(cfg: Config, paths: Paths, *, resume: bool = False, max_steps: int | None = None,
+             time_limit_minutes: float | None = None,
              log: Log = print) -> dict[str, Any]:
     hp = cfg.pretrain
+    deadline = time.perf_counter() + 60 * time_limit_minutes if time_limit_minutes else None
+    paths = paths.for_config(cfg)
     device = resolve_device(cfg.runtime.device)
     dtype = resolve_dtype(cfg.runtime.dtype, device)
     use_compile = resolve_compile(cfg.runtime.compile, device)
@@ -226,15 +245,31 @@ def pretrain(cfg: Config, paths: Paths, *, resume: bool = False, max_steps: int 
         save_checkpoint(ckpt_path, _payload("pretrain", cfg, model, optimizer, step, total, tok, metrics))
         return str(ckpt_path)
 
+    def sample() -> None:
+        """A few seeded continuations, generated with the plain (uncompiled) model."""
+        was_training = model.training
+        model.eval()
+        generator = torch.Generator().manual_seed(seed)
+        for prompt in SAMPLE_PROMPTS:
+            with autocast(device, dtype):
+                new = model.generate([tok.bos_id] + tok.encode(prompt), 40, temperature=0.7, top_p=0.9,
+                                     repetition_penalty=1.1, stop_ids=(tok.bos_id,), generator=generator)
+            log(f"[sample] {prompt}{tok.decode(new)!r}")
+        model.train(was_training)
+
     result = _run_loop(stage="pretrain", model=model, optimizer=optimizer, hp=hp, start_step=start,
                        total_steps=total, micro_batches=micro_batches, evaluate=evaluate, save=save,
-                       device=device, dtype=dtype, use_compile=use_compile, log=log)
+                       device=device, dtype=dtype, use_compile=use_compile, log=log, deadline=deadline,
+                       on_eval=sample)
     return {"stage": "pretrain", **result}
 
 
 def sft(cfg: Config, paths: Paths, *, resume: bool = False, max_steps: int | None = None,
+             time_limit_minutes: float | None = None,
         log: Log = print) -> dict[str, Any]:
     hp = cfg.sft
+    deadline = time.perf_counter() + 60 * time_limit_minutes if time_limit_minutes else None
+    paths = paths.for_config(cfg)
     device = resolve_device(cfg.runtime.device)
     dtype = resolve_dtype(cfg.runtime.dtype, device)
     use_compile = resolve_compile(cfg.runtime.compile, device)
@@ -274,14 +309,17 @@ def sft(cfg: Config, paths: Paths, *, resume: bool = False, max_steps: int | Non
     seed = cfg.runtime.seed
     log(f"[sft] {len(train_ds):,} train / {len(val_ds):,} val examples | {total} steps | device {device.type}")
 
+    micro = math.ceil(hp.batch_size / hp.grad_accum)
+
     def micro_batches(step: int) -> list[Batch]:
         epoch, i = divmod(step, steps_per_epoch)
         order = np.random.default_rng([seed, epoch]).permutation(len(train_ds))
-        return [train_ds.batch(order[i * hp.batch_size : (i + 1) * hp.batch_size], tok.pad_id)]
+        idx = order[i * hp.batch_size : (i + 1) * hp.batch_size]
+        return [train_ds.batch(idx[j : j + micro], tok.pad_id) for j in range(0, len(idx), micro)]
 
     def evaluate(m: torch.nn.Module) -> float | None:
-        batches = [val_ds.batch(range(i, min(i + hp.batch_size, len(val_ds))), tok.pad_id)
-                   for i in range(0, len(val_ds), hp.batch_size)]
+        batches = [val_ds.batch(range(i, min(i + micro, len(val_ds))), tok.pad_id)
+                   for i in range(0, len(val_ds), micro)]
         return mean_loss(m, batches, device, dtype)
 
     def save(step: int, metrics: dict) -> str:
@@ -290,5 +328,5 @@ def sft(cfg: Config, paths: Paths, *, resume: bool = False, max_steps: int | Non
 
     result = _run_loop(stage="sft", model=model, optimizer=optimizer, hp=hp, start_step=start,
                        total_steps=total, micro_batches=micro_batches, evaluate=evaluate, save=save,
-                       device=device, dtype=dtype, use_compile=use_compile, log=log)
+                       device=device, dtype=dtype, use_compile=use_compile, log=log, deadline=deadline)
     return {"stage": "sft", **result}

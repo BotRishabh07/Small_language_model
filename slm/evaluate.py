@@ -30,6 +30,7 @@ def _ppl(loss: float | None) -> float | None:
 
 def evaluate(cfg: Config, paths: Paths, *, stage: str = "sft", prompts_file: str | Path = DEFAULT_PROMPTS,
              log: Log = print) -> dict[str, Any]:
+    paths = paths.for_config(cfg)
     ckpt_path = paths.checkpoint_file(cfg.name, stage)
     engine = Engine.from_checkpoint(ckpt_path, device=cfg.runtime.device)
     ev, ctx = cfg.evaluate, cfg.model.context_length

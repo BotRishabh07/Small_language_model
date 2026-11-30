@@ -8,6 +8,8 @@ ARG BASE
 FROM ${BASE}
 
 USER root
+# A C compiler lets torch.compile build fused GPU kernels (Triton); without one, training runs uncompiled.
+RUN command -v gcc >/dev/null || (apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*)
 COPY slm/ /app/slm/
 COPY configs/ /app/configs/
 COPY eval/prompts.txt /app/eval/prompts.txt

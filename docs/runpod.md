@@ -49,6 +49,13 @@ uv run scripts/upload_to_volume.py --dry-run
 uv run scripts/upload_to_volume.py
 ```
 
+**The ~100M model (`configs/small.yaml`, data version `v3`)** uses its own folders (`data/v3/`, `tokenizer/v3/`), so the tiny model's data stays as it is. It downloads ~2.3B tokens (Cosmopedia v2, FineWeb-Edu score ≥ 4, TinyStories) plus smol-smoltalk for SFT, and writes `data/v3/report.md` describing the mix. An interrupted download resumes at the unfinished source:
+```bash
+uv run scripts/prepare_data.py --config configs/small.yaml
+uv run scripts/upload_to_volume.py --config configs/small.yaml --dry-run
+uv run scripts/upload_to_volume.py --config configs/small.yaml
+```
+
 **Option B: prepare on RunPod.** After step 4, run `uv run scripts/runpod_client.py train --stage prepare`. This adds roughly 30–60 min of billed worker time.
 
 ## 4. Create the two endpoints

@@ -3,6 +3,7 @@
     uv run scripts/runpod_client.py train --stage pretrain --config tiny
     uv run scripts/runpod_client.py train --stage sft --config tiny
     uv run scripts/runpod_client.py train --stage evaluate --config tiny
+    uv run scripts/runpod_client.py train --stage pretrain --config small --time-limit 50   # one segment
     uv run scripts/runpod_client.py ask "Why is the sky blue?"
     uv run scripts/runpod_client.py status <job-id> --endpoint train
 
@@ -79,6 +80,8 @@ def cmd_train(args: argparse.Namespace) -> None:
     job_input = {"stage": args.stage, "config": args.config, "resume": not args.fresh}
     if args.max_steps:
         job_input["max_steps"] = args.max_steps
+    if args.time_limit:
+        job_input["time_limit_minutes"] = args.time_limit
     res = _call("POST", f"{API_BASE}/{endpoint}/run", {"input": job_input})
     print(f"submitted job {res['id']}: {job_input}")
     _print_result(_wait(endpoint, res["id"], poll_seconds=20))
@@ -108,8 +111,10 @@ def main() -> None:
 
     t = sub.add_parser("train", help="run a training stage on the train endpoint and wait")
     t.add_argument("--stage", required=True, choices=["prepare", "pretrain", "sft", "evaluate"])
-    t.add_argument("--config", default="tiny", choices=["tiny", "smoke"])
-    t.add_argument("--max-steps", type=int)
+    t.add_argument("--config", default="tiny", choices=["tiny", "smoke", "small"])
+    t.add_argument("--max-steps", type=int, help="override the total steps (changes the LR schedule)")
+    t.add_argument("--time-limit", type=float, metavar="MIN",
+                   help="stop after MIN minutes with a checkpoint; resubmit to continue (same schedule)")
     t.add_argument("--fresh", action="store_true", help="ignore existing checkpoints (default: resume)")
     t.set_defaults(func=cmd_train)
 
