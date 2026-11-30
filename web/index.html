@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tiny SLM: a 14M-parameter language model trained from scratch</title>
-<meta name="description" content="A 13.8M-parameter decoder-only transformer trained from scratch on TinyStories and Simple English Wikipedia, instruction-tuned on everyday conversations, and served on serverless GPUs.">
+<title>Tiny SLM: a 100M-parameter language model trained from scratch</title>
+<meta name="description" content="A 99.7M-parameter decoder-only transformer trained from scratch on 2B tokens of synthetic textbooks, educational web pages and children's stories, instruction-tuned on 125k short conversations, and served on serverless GPUs.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -63,6 +63,7 @@
   .sample .q { font: 13px "Geist Mono", monospace; color: var(--muted); margin-bottom: 4px; }
   .sample .verdict { font: 12px "Geist Mono", monospace; float: right; }
   .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .sample .prev { color: var(--faint); font-size: 13px; margin-top: 6px; }
 
   ul { margin: 0; padding-left: 18px; } li { margin: 4px 0; max-width: 70ch; }
 
@@ -98,10 +99,10 @@
 
 <header>
   <p class="label">Technical report · November 2026</p>
-  <h1>Tiny SLM: a 14M-parameter language model, trained from scratch</h1>
-  <p class="lede">A decoder-only transformer pretrained on 524M tokens of children's stories and Simple English Wikipedia, instruction-tuned on everyday conversations, and served on scale-to-zero GPUs. The whole pipeline (tokenizer, pretraining, fine-tuning, evaluation and serving) was built end to end for under $1 of GPU compute.</p>
+  <h1>Tiny SLM: a 100M-parameter language model, trained from scratch</h1>
+  <p class="lede">A decoder-only transformer pretrained on 2 billion tokens of synthetic textbooks, educational web pages and children's stories, instruction-tuned on 125k short conversations, and served on scale-to-zero GPUs. This is the third version. The whole pipeline (data preparation, tokenizer, pretraining, fine-tuning, evaluation and serving) was built end to end for about $6.70 of cloud compute.</p>
   <div class="tags">
-    <span class="tag">13,767,552 params</span><span class="tag">decoder-only</span><span class="tag">RoPE · RMSNorm · SwiGLU</span>
+    <span class="tag">99,720,320 params</span><span class="tag">decoder-only</span><span class="tag">RoPE · RMSNorm · SwiGLU</span>
     <span class="tag">PyTorch</span><span class="tag">RunPod Serverless</span><span class="tag">Vercel</span>
   </div>
   <div class="links">
@@ -119,7 +120,7 @@
   <p class="small">Each question is answered independently (no conversation memory). The first question after a quiet period takes up to a minute while a GPU worker starts.</p>
   <div class="demo">
     <div class="demo-head">
-      <span class="mono small"><span class="dot"></span>tiny-slm v2 · sft step 302</span>
+      <span class="mono small"><span class="dot"></span>slm v3 · 100M · sft step 7792</span>
       <label class="small">temperature
         <select id="temp" aria-label="Sampling temperature">
           <option value="0.1">0.1</option><option value="0.3" selected>0.3</option><option value="0.7">0.7</option><option value="1.0">1.0</option>
@@ -147,10 +148,10 @@
   <p class="label">01 · Summary</p>
   <h2 id="sum-h">At a glance</h2>
   <div class="grid">
-    <div><b>13.8M</b><span>parameters</span></div>
-    <div><b>524M</b><span>pretraining tokens seen</span></div>
-    <div><b>18.7 min</b><span>pretraining on 1× RTX 4090</span></div>
-    <div><b>1.73</b><span>validation loss (ppl 5.6)</span></div>
+    <div><b>99.7M</b><span>parameters</span></div>
+    <div><b>1.99B</b><span>pretraining tokens seen</span></div>
+    <div><b>≈3.9 h</b><span>pretraining on 1× RTX 4090</span></div>
+    <div><b>2.34</b><span>validation loss (ppl 10.4)</span></div>
   </div>
 </section>
 
@@ -159,28 +160,28 @@
   <h2 id="arch-h">A small Llama-style transformer</h2>
   <figure class="fig" style="margin:0 0 18px">
 <pre>
- tokens ──► <b>embedding</b> 8192 × 384 <span class="c">(tied with output head)</span>
+ tokens ──► <b>embedding</b> 16384 × 640 <span class="c">(tied with output head)</span>
               │
         ┌─────┴──────────────────────────────┐
         │  RMSNorm                            │
-        │  causal self-attention  6 heads×64  │  <span class="c">RoPE θ=10k · SDPA</span>
-        │  + residual                         │   × 6 layers
+        │  causal self-attention 10 heads×64  │  <span class="c">RoPE θ=10k · SDPA</span>
+        │  + residual                         │   × 18 layers
         │  RMSNorm                            │
-        │  SwiGLU MLP  384 → 1024 → 384       │
+        │  SwiGLU MLP  640 → 1728 → 640       │
         │  + residual                         │
         └─────┬──────────────────────────────┘
               │
-           RMSNorm ──► <b>lm head</b> ──► softmax over 8,192 tokens
+           RMSNorm ──► <b>lm head</b> ──► softmax over 16,384 tokens
 </pre>
-    <figcaption>Pre-norm decoder, no biases, no dropout, context window 512 tokens.</figcaption>
+    <figcaption>Pre-norm decoder, no biases, no dropout, context window 1,024 tokens. Deeper and thinner than a wide model of the same size.</figcaption>
   </figure>
   <div class="tablewrap"><table>
-    <tr><td class="k">Parameters</td><td>13,767,552 (embeddings 3.1M · blocks 10.6M)</td></tr>
-    <tr><td class="k">Layers / width / heads</td><td>6 / 384 / 6 (head dim 64)</td></tr>
-    <tr><td class="k">MLP</td><td>SwiGLU, hidden 1,024</td></tr>
+    <tr><td class="k">Parameters</td><td>99,720,320 (embeddings 10.5M · blocks 89.2M)</td></tr>
+    <tr><td class="k">Layers / width / heads</td><td>18 / 640 / 10 (head dim 64)</td></tr>
+    <tr><td class="k">MLP</td><td>SwiGLU, hidden 1,728</td></tr>
     <tr><td class="k">Normalisation / positions</td><td>RMSNorm (pre-norm) / rotary embeddings, θ = 10,000</td></tr>
-    <tr><td class="k">Tokenizer</td><td>Byte-level BPE, 8,192 entries, trained on the corpus (5 special tokens)</td></tr>
-    <tr><td class="k">Context</td><td>512 tokens</td></tr>
+    <tr><td class="k">Tokenizer</td><td>Byte-level BPE, 16,384 entries, trained on a 300M-character sample of the corpus (5 special tokens)</td></tr>
+    <tr><td class="k">Context</td><td>1,024 tokens</td></tr>
   </table></div>
 </section>
 
@@ -189,12 +190,13 @@
   <h2 id="data-h">Pretraining and instruction data</h2>
   <div class="tablewrap"><table>
     <tr><th>Stage</th><th>Dataset</th><th>Size</th><th>License</th></tr>
-    <tr><td>Pretrain</td><td>TinyStories (roneneldan/TinyStories)</td><td>2.12M stories</td><td>CDLA-Sharing-1.0</td></tr>
-    <tr><td>Pretrain</td><td>Simple English Wikipedia (20231101.simple, articles ≥ 200 chars)</td><td>≈15% of tokens</td><td>CC BY-SA</td></tr>
-    <tr><td>Pretrain total</td><td>2.30M documents, 0.5% held out by document</td><td>550.0M train / 2.76M val tokens</td><td></td></tr>
-    <tr><td>SFT</td><td>HuggingFaceTB/everyday-conversations-llama3.1-2k</td><td>5,055 single-turn pairs (4,803 / 252)</td><td>Apache-2.0</td></tr>
+    <tr><td>Pretrain</td><td>Cosmopedia v2 (HuggingFaceTB/smollm-corpus): synthetic textbooks, how-tos and stories</td><td>1.33M docs · 1.03B tokens (50.5%)</td><td>ODC-BY</td></tr>
+    <tr><td>Pretrain</td><td>FineWeb-Edu, deduplicated (smollm-corpus): Common Crawl pages scored 4–5 for educational value</td><td>704k docs · 787M tokens (38.6%)</td><td>ODC-BY</td></tr>
+    <tr><td>Pretrain</td><td>TinyStories (roneneldan/TinyStories)</td><td>978k stories · 221M tokens (10.9%)</td><td>CDLA-Sharing-1.0</td></tr>
+    <tr><td>Pretrain total</td><td>3.02M documents, 0.5% held out by document</td><td>2.04B train / 10.3M val tokens</td><td></td></tr>
+    <tr><td>SFT</td><td>HuggingFaceTB/smol-smoltalk (filtered) + everyday-conversations-llama3.1-2k</td><td>127,216 single-turn pairs (124,672 / 2,544)</td><td>Apache-2.0</td></tr>
   </table></div>
-  <p class="note">Multi-turn chats were flattened into standalone Q&amp;A pairs: greetings and first questions kept, follow-ups that depend on earlier turns ("what about…", dangling "it/that") filtered out, duplicates removed. Mean question 9 words, mean answer 28 words. No private or proprietary data was used.</p>
+  <p class="note">The pretraining shards were sampled at random (1/8 of each shard's row groups) so no single slice of the corpus dominates. For SFT, only the first user→assistant exchange of each chat is kept. Code-heavy sources, answers with code blocks or URLs, over-long pairs and duplicates are dropped. Median question 34 words, median answer 116 words. No private or proprietary data was used.</p>
 </section>
 
 <section aria-labelledby="train-h">
@@ -202,56 +204,63 @@
   <h2 id="train-h">Recipe</h2>
   <div class="tablewrap"><table>
     <tr><th></th><th>Pretraining</th><th>Instruction tuning (SFT)</th></tr>
-    <tr><td class="k">Steps</td><td>8,000 (≈0.95 epoch)</td><td>302 (2 epochs)</td></tr>
-    <tr><td class="k">Batch</td><td>32 × 512 tokens × 4 accumulation = 65,536 tokens</td><td>32 sequences</td></tr>
+    <tr><td class="k">Steps</td><td>7,600 (≈0.98 epoch, 1.99B tokens)</td><td>7,792 (2 epochs)</td></tr>
+    <tr><td class="k">Batch</td><td>16 × 1,024 tokens × 16 accumulation = 262,144 tokens</td><td>32 sequences (2 × 16 accumulation)</td></tr>
     <tr><td class="k">Optimizer</td><td>AdamW, β = (0.9, 0.95), weight decay 0.1, clip 1.0</td><td>same</td></tr>
-    <tr><td class="k">Learning rate</td><td>6e-4, 500-step warmup, cosine to 6e-5</td><td>6e-5, 20-step warmup, cosine to 6e-6</td></tr>
+    <tr><td class="k">Learning rate</td><td>6e-4, 500-step warmup, cosine to 6e-5</td><td>1e-4, 100-step warmup, cosine to 1e-5</td></tr>
     <tr><td class="k">Loss</td><td>next-token cross-entropy</td><td>answer tokens only (prompt masked)</td></tr>
-    <tr><td class="k">Precision / hardware</td><td>bf16 autocast, 1× RTX 4090, 482k tokens/s</td><td>same</td></tr>
-    <tr><td class="k">Wall-clock</td><td>18.7 min</td><td>&lt; 1 min</td></tr>
+    <tr><td class="k">Precision / hardware</td><td>bf16 autocast + torch.compile, 1× RTX 4090, ≈150k tokens/s</td><td>same, ≈60k tokens/s (short sequences)</td></tr>
+    <tr><td class="k">Wall-clock</td><td>≈3.9 h, in time-limited jobs of up to 100 min</td><td>≈16 min</td></tr>
   </table></div>
-  <p class="note">Batches are a deterministic function of (seed, step), so a pre-empted serverless job resumes exactly from its last checkpoint.</p>
+  <p class="note">Batches are a deterministic function of (seed, step). A job that hits its time limit saves a checkpoint and the next job resumes on the same learning-rate schedule, so the segmented run trains exactly like one continuous run. Before each segment the prepaid balance was checked against the segment's cost plus a reserve.</p>
 </section>
 
 <section aria-labelledby="res-h">
   <p class="label">05 · Results</p>
-  <h2 id="res-h">Two iterations</h2>
-  <p>The first version (v1) pretrained on TinyStories only and was tuned on Dolly-15k. Its answers were fluent in form but used vocabulary the base model had never seen. v2 adds factual pretraining text and replaces the SFT set with shorter, simpler conversations, and uses gentler tuning.</p>
+  <h2 id="res-h">Three iterations</h2>
+  <p>v1 (14M parameters) pretrained on TinyStories only and was tuned on Dolly-15k. Its answers were fluent in form but used vocabulary the base model had never seen. v2 added Simple Wikipedia and shorter, simpler conversations. It wrote grammatical sentences but rarely made sense. v3 scales to 100M parameters and 2B tokens of educational text. It is the first version that answers coherently.</p>
   <div class="tablewrap"><table>
-    <tr><th>Metric</th><th>v1</th><th>v2</th></tr>
-    <tr><td>Pretraining data</td><td>TinyStories</td><td>TinyStories + Simple Wikipedia</td></tr>
-    <tr><td>SFT data / schedule</td><td>Dolly-15k subset (4,430) · 3 ep @ 1e-4</td><td>everyday-conversations (4,803) · 2 ep @ 6e-5</td></tr>
-    <tr><td>Pretrain val loss (base)</td><td>1.535</td><td>1.728</td></tr>
-    <tr><td>SFT val loss / perplexity</td><td>4.12 / 61.6</td><td><b>2.89 / 18.0</b></td></tr>
-    <tr><td>Forgetting (base val loss after SFT)</td><td>+0.27</td><td><b>+0.16</b></td></tr>
-    <tr><td>Latency per answer (GPU)</td><td>0.12 s</td><td>0.09 s</td></tr>
+    <tr><th>Metric</th><th>v1</th><th>v2</th><th>v3</th></tr>
+    <tr><td>Parameters</td><td>13.8M</td><td>13.8M</td><td><b>99.7M</b></td></tr>
+    <tr><td>Pretraining data</td><td>TinyStories</td><td>TinyStories + Simple Wikipedia (524M tokens seen)</td><td>Cosmopedia v2 + FineWeb-Edu + TinyStories (1.99B tokens seen)</td></tr>
+    <tr><td>SFT data / schedule</td><td>Dolly-15k subset (4,430) · 3 ep @ 1e-4</td><td>everyday-conversations (4,803) · 2 ep @ 6e-5</td><td>smol-smoltalk + everyday (124,672) · 2 ep @ 1e-4</td></tr>
+    <tr><td>Pretrain val loss (base)</td><td>1.535</td><td>1.728</td><td>2.342</td></tr>
+    <tr><td>SFT val loss / perplexity</td><td>4.12 / 61.6</td><td>2.89 / 18.0</td><td><b>1.54 / 4.6</b></td></tr>
+    <tr><td>Forgetting (base val loss after SFT)</td><td>+0.27</td><td><b>+0.16</b></td><td>+0.78</td></tr>
+    <tr><td>Latency per answer (GPU)</td><td>0.12 s</td><td>0.09 s</td><td>0.54 s (longer answers)</td></tr>
   </table></div>
-  <p class="note">Losses across versions are indicative only: each version has its own tokenizer and validation set. The comparison that matters is read below.</p>
+  <p class="note">Losses across versions are indicative only: each version has its own tokenizer and validation set, and v3's harder, more varied text gives a higher base loss than children's stories do. v3 forgets more of its pretraining text after SFT because it is tuned on about 26× more conversation data. The comparison that matters is read below.</p>
 
-  <h2 style="margin-top:28px">Sample outputs (v2, temperature 0.3–0.7, first sentence shown)</h2>
+  <h2 style="margin-top:28px">Sample outputs (v3, 100M model, temperature 0.4, opening sentences shown)</h2>
+  <p class="note" style="margin:0 0 12px">The 100M model (v3) now serves the live demo. These answers come from its 51-prompt evaluation. Where v2 was asked the same question, its answer is shown underneath for comparison.</p>
   <div class="samples">
-    <div class="sample"><span class="verdict ok">reasonable</span><div class="q">How do I make a friend?</div>You can start by talking to your friend about your favorite toys or your favorite ones.</div>
-    <div class="sample"><span class="verdict ok">reasonable</span><div class="q">How does a seed become a tree?</div>A seed grows into a tree, like the leaves are small and green.</div>
-    <div class="sample"><span class="verdict bad">hallucination</span><div class="q">What is the moon?</div>The moon is a big, bright moon with sharp teeth and claws. It's long and thin and eats many animals in the night sky.</div>
-    <div class="sample"><span class="verdict bad">degenerate</span><div class="q">What is the capital of France?</div>The capital of France is the capital of France.</div>
+    <div class="sample"><span class="verdict ok">correct</span><div class="q">What is the capital of France?</div>The capital of France is Paris.<div class="prev">v2: The capital of France is the capital of France.</div></div>
+    <div class="sample"><span class="verdict ok">reasonable</span><div class="q">How do you make a friend?</div>To make a friend, start by showing genuine interest in the other person and being able to share your thoughts and feelings. Be friendly and non-threatening, and don't be afraid to ask questions.<div class="prev">v2: You can start by talking to your friend about your favorite toys or your favorite ones.</div></div>
+    <div class="sample"><span class="verdict ok">reasonable</span><div class="q">Why do we need to sleep?</div>Sleep is crucial for maintaining good health and overall well-being. When we get enough sleep, our bodies can repair and rejuvenate themselves, which helps us feel refreshed and energized throughout the day.</div>
+    <div class="sample"><span class="verdict ok">reasonable</span><div class="q">What do plants need to grow?</div>Plants require a variety of nutrients from the soil, which includes nitrogen, phosphorus, and potassium. These nutrients are essential for growth and development.</div>
+    <div class="sample"><span class="verdict bad">hallucination</span><div class="q">What is the moon?</div>The moon is a massive, gaseous object that orbits the Sun.<div class="prev">v2: The moon is a big, bright moon with sharp teeth and claws. It's long and thin and eats many animals in the night sky.</div></div>
+    <div class="sample"><span class="verdict bad">wrong fact</span><div class="q">How many legs does a spider have?</div>A spider has 4 legs, each with a height of 1/2 or 2 feet.</div>
+    <div class="sample"><span class="verdict bad">confused</span><div class="q">How does a seed become a tree?</div>A seed is formed when a plant grows and produces its own food, called seeds.<div class="prev">v2: A seed grows into a tree, like the leaves are small and green.</div></div>
+    <div class="sample"><span class="verdict bad">degenerate</span><div class="q">How do airplanes fly?</div>… The wings are connected to the tailpipe, which is connected to the tailpipe, allowing the airplane to move forward or backward.</div>
   </div>
+  <p class="note">v3 writes fluent, on-topic English almost every time, which v2 could not. Its facts are still unreliable: at 100M parameters and 2B tokens it learns how to write well before it learns what is true.</p>
 </section>
 
 <section aria-labelledby="lim-h">
   <p class="label">06 · Limitations</p>
   <h2 id="lim-h">What this model cannot do</h2>
   <ul>
-    <li>Facts are unreliable: at 14M parameters, fluency and world knowledge compete for capacity.</li>
+    <li>Facts are unreliable. At 100M parameters and 2B tokens the model writes fluently but confidently states wrong facts (a spider with 4 legs, a gaseous moon).</li>
     <li>No conversation memory; trained on single-turn pairs only.</li>
-    <li>Greetings are under-represented after de-duplication, so "hi" can trigger Wikipedia-style biographies.</li>
-    <li>Small models fall into repetition loops; sampling uses a repetition penalty of 1.1, top-p 0.9.</li>
-    <li>Not evaluated on standard benchmarks; evaluation is validation loss plus 50 fixed prompts read by hand.</li>
+    <li>Long answers can drift off topic or fall into repetition loops; sampling uses a repetition penalty of 1.1, top-p 0.9.</li>
+    <li>English only, and no code: code-heavy SFT sources were filtered out.</li>
+    <li>Not evaluated on standard benchmarks; evaluation is validation loss plus 51 fixed prompts read by hand.</li>
   </ul>
   <h2 style="margin-top:28px">Next experiments</h2>
   <ul>
-    <li>Deep-and-thin variant (12 × 288) at equal parameter count, plus QK-norm.</li>
-    <li>Scale to 40–50M parameters with a larger factual share in pretraining.</li>
-    <li>Rebalance SFT (more greetings and small talk) and add no-repeat n-gram decoding.</li>
+    <li>Train longer on more tokens: 2B tokens is about 20 per parameter, the bare minimum for a 100M model.</li>
+    <li>Add QK-norm and measure on a standard benchmark (e.g. HellaSwag) so versions can be compared fairly.</li>
+    <li>Mix some pretraining text into SFT to reduce forgetting, and add no-repeat n-gram decoding.</li>
   </ul>
 </section>
 
@@ -264,10 +273,10 @@
               <span class="c">access code, input checks</span>       <span class="c">async job + polling</span>           <span class="c">model loaded once from a network volume</span>
 </pre>
   </figure>
-  <p class="note">Training ran as serverless jobs against the same container image (pretrain → SFT → evaluate), with data and checkpoints on a network volume. Total GPU spend across both versions was under $1.</p>
+  <p class="note">Data preparation ran once on a CPU pod (≈$0.91), writing tokens to a network volume. Training then ran as serverless jobs against the same container image (pretrain → SFT → evaluate), with checkpoints on the same volume. v3 cost about $6.70 in total; v1 and v2 together cost under $1.</p>
 </section>
 
-<footer class="mono">Tiny SLM · <a href="https://github.com/BotRishabh07/Small_language_model" target="_blank" rel="noopener">github.com/BotRishabh07/Small_language_model</a> · Apache-2.0 · answers are generated by a 14M-parameter model and are often wrong.</footer>
+<footer class="mono">Tiny SLM · <a href="https://github.com/BotRishabh07/Small_language_model" target="_blank" rel="noopener">github.com/BotRishabh07/Small_language_model</a> · Apache-2.0 · answers are generated by a 100M-parameter model and are often wrong.</footer>
 </div>
 
 <script>
