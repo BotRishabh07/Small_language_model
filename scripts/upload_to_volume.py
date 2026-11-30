@@ -1,6 +1,6 @@
 """Upload locally prepared data to a RunPod network volume via its S3-compatible API.
 
-Uploads the tokenizer, token files and SFT data (≈0.7 GB) so GPU workers don't spend
+Uploads the tokenizer, token files and SFT data (≈1 GB for tiny, ≈4.5 GB for small) so GPU workers don't spend
 billed time on data prep. Credentials come from environment variables only:
 
     RUNPOD_S3_ACCESS_KEY, RUNPOD_S3_SECRET_KEY   S3 API key created in the RunPod console
@@ -10,6 +10,7 @@ billed time on data prep. Credentials come from environment variables only:
 
     uv run scripts/upload_to_volume.py --dry-run
     uv run scripts/upload_to_volume.py
+    uv run scripts/upload_to_volume.py --config configs/small.yaml   # the 100M model's data (data/v3)
 
 If your datacenter doesn't offer the S3 API, run the `prepare` stage on the train endpoint instead.
 """
@@ -19,7 +20,7 @@ import os
 import sys
 from pathlib import Path
 
-from slm.config import Paths
+from slm.config import PROJECT_ROOT, Paths, load_config
 
 
 def files_to_upload(paths: Paths) -> list[Path]:
@@ -34,7 +35,8 @@ def files_to_upload(paths: Paths) -> list[Path]:
     missing = [str(p) for p in wanted if not p.is_file()]
     if missing:
         sys.exit("missing files (run scripts/prepare_data.py first):\n  " + "\n  ".join(missing))
-    return wanted
+    report = paths.data_dir / "report.md"  # optional: older data versions have none
+    return wanted + [report] if report.is_file() else wanted
 
 
 def _env(name: str) -> str:
@@ -47,9 +49,11 @@ def _env(name: str) -> str:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--dry-run", action="store_true", help="list what would be uploaded")
+    p.add_argument("--config", default=str(PROJECT_ROOT / "configs" / "tiny.yaml"),
+                   help="config whose data version to upload")
     args = p.parse_args()
 
-    paths = Paths.from_env()
+    paths = Paths.from_env().for_config(load_config(args.config))
     files = files_to_upload(paths)
     keys = [f.relative_to(paths.root).as_posix() for f in files]
     total_mb = sum(f.stat().st_size for f in files) / 1e6

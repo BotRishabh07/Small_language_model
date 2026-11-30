@@ -33,19 +33,61 @@ class ModelConfig:
             raise ValueError("vocab_size must fit in uint16 token files (<= 65536)")
 
 
+PRETRAIN_SOURCES = ("cosmopedia", "fineweb_edu", "tinystories", "simple_wikipedia")
+SFT_SOURCES = ("everyday", "dolly", "smoltalk")
+
+
 @dataclass
 class DataConfig:
+    # Sub-folder for this dataset version (data/<dataset>/..., tokenizer/<dataset>/...).
+    # Empty keeps the original layout (data/raw, data/tokens, tokenizer/), used by `tiny`.
+    dataset: str = ""
+    # Source -> target token count (null = take everything). When unset, the legacy mix is used:
+    # TinyStories, plus Simple Wikipedia if use_wikipedia.
+    pretrain_mix: dict[str, int | None] | None = None
+    chars_per_token: float = 4.0  # converts token targets to character budgets before the tokenizer exists
+    rowgroup_fraction: float = 0.125  # share of each parquet shard's row groups to read (spreads the sample)
+    min_int_score: int = 3  # FineWeb-Edu: keep pages with educational score >= this (3 = all of dedup)
     use_wikipedia: bool = True
     tinystories_max_docs: int | None = None
     wikipedia_max_docs: int | None = None
     min_wikipedia_chars: int = 200
     val_fraction: float = 0.005
     tokenizer_sample_docs: int = 200_000
+    tokenizer_sample_chars: int = 0  # > 0: sample this many characters, in proportion to each source
     sft_categories: list[str] = field(default_factory=lambda: ["open_qa", "general_qa"])
     max_question_words: int = 40
     max_answer_words: int = 100
     sft_val_fraction: float = 0.05
-    sft_source: str = "everyday"  # everyday (everyday-conversations) | dolly
+    sft_source: str = "everyday"  # everyday | dolly | smoltalk (smol-smoltalk + everyday)
+
+    def __post_init__(self) -> None:
+        if self.dataset and not _NAME_RE.match(self.dataset):
+            raise ValueError(f"data.dataset must match {_NAME_RE.pattern}")
+        if self.sft_source not in SFT_SOURCES:
+            raise ValueError(f"data.sft_source must be one of {SFT_SOURCES}")
+        if self.pretrain_mix is not None:
+            if not isinstance(self.pretrain_mix, dict) or not self.pretrain_mix:
+                raise ValueError("data.pretrain_mix must be a non-empty mapping of source -> tokens")
+            bad = set(self.pretrain_mix) - set(PRETRAIN_SOURCES)
+            if bad:
+                raise ValueError(f"unknown pretrain source(s) {sorted(bad)}; choose from {PRETRAIN_SOURCES}")
+            for name, tokens in self.pretrain_mix.items():
+                if tokens is not None and (isinstance(tokens, bool) or not isinstance(tokens, int) or tokens <= 0):
+                    raise ValueError(f"data.pretrain_mix.{name} must be a positive integer or null")
+        if not 0 < self.rowgroup_fraction <= 1:
+            raise ValueError("data.rowgroup_fraction must be in (0, 1]")
+        if self.chars_per_token <= 0:
+            raise ValueError("data.chars_per_token must be positive")
+
+    def mix(self) -> dict[str, int | None]:
+        """The pretraining sources to download and their token targets."""
+        if self.pretrain_mix is not None:
+            return dict(self.pretrain_mix)
+        legacy: dict[str, int | None] = {"tinystories": None}
+        if self.use_wikipedia:
+            legacy["simple_wikipedia"] = None
+        return legacy
 
 
 @dataclass
@@ -69,6 +111,7 @@ class PretrainConfig:
 @dataclass
 class SFTConfig:
     batch_size: int = 32
+    grad_accum: int = 1  # split each batch into this many micro-batches (same effective batch, less memory)
     epochs: int = 3
     lr: float = 1e-4
     min_lr: float = 1e-5
@@ -155,27 +198,37 @@ class Paths:
     """
 
     root: Path
+    dataset: str = ""  # data version sub-folder; "" = original layout
 
     @classmethod
     def from_env(cls, default: str | Path | None = None) -> "Paths":
         root = os.environ.get("SLM_DATA_ROOT") or default or PROJECT_ROOT
         return cls(Path(root))
 
+    def for_config(self, cfg: "Config") -> "Paths":
+        """The same root, pointed at the data version this config trains on."""
+        return Paths(self.root, cfg.data.dataset)
+
+    @property
+    def data_dir(self) -> Path:
+        return self.root / "data" / self.dataset if self.dataset else self.root / "data"
+
     @property
     def raw_dir(self) -> Path:
-        return self.root / "data" / "raw"
+        return self.data_dir / "raw"
 
     @property
     def tokens_dir(self) -> Path:
-        return self.root / "data" / "tokens"
+        return self.data_dir / "tokens"
 
     @property
     def sft_dir(self) -> Path:
-        return self.root / "data" / "sft"
+        return self.data_dir / "sft"
 
     @property
     def tokenizer_file(self) -> Path:
-        return self.root / "tokenizer" / "tokenizer.json"
+        base = self.root / "tokenizer"
+        return (base / self.dataset if self.dataset else base) / "tokenizer.json"
 
     @property
     def eval_dir(self) -> Path:
